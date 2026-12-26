@@ -11,6 +11,8 @@
           "region": "Região"
         },
         "data_description": {
+          "email": "O e-mail que você usa para entrar no app Tuya ou Smart Life.",
+          "password": "A senha dessa conta.",
           "country_code": "O código telefônico do país da conta, sem o sinal de mais — 1 para os EUA, 55 para o Brasil.",
           "region": "O data center da Tuya em que a conta vive."
         }
@@ -23,6 +25,12 @@
           "password": "Senha",
           "country_code": "Código do país",
           "region": "Região"
+        },
+        "data_description": {
+          "email": "O e-mail que você usa para entrar no app Tuya ou Smart Life.",
+          "password": "A senha dessa conta.",
+          "country_code": "O código telefônico do país da conta, sem o sinal de mais — 1 para os EUA, 55 para o Brasil.",
+          "region": "O data center da Tuya em que a conta vive."
         }
       },
       "reconfigure": {
@@ -33,6 +41,12 @@
           "password": "Senha",
           "country_code": "Código do país",
           "region": "Região"
+        },
+        "data_description": {
+          "email": "O e-mail que você usa para entrar no app Tuya ou Smart Life.",
+          "password": "A senha dessa conta.",
+          "country_code": "O código telefônico do país da conta, sem o sinal de mais — 1 para os EUA, 55 para o Brasil.",
+          "region": "O data center da Tuya em que a conta vive."
         }
       }
     },
