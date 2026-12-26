@@ -19,8 +19,18 @@ if TYPE_CHECKING:
 # a quick reconnect does not pay for a whole new session.
 IDLE_SHUTDOWN_SECONDS = 60
 
-# Unloading an entry waits for this, and Home Assistant gives up after 10 seconds.
+# Home Assistant waits for an unload without a limit of its own, so a camera that
+# does not confirm its release would hold the unload and the reload forever.
 RELEASE_TIMEOUT_SECONDS = 8
+
+# How long a picture that is not followed by another is still shown. After a drop the
+# SDK waits 8 seconds and connects again, which takes a few more, and it waits
+# another 11 when the camera refuses that attempt because it still holds the old
+# connection. Both fit here, so a consumer that opens the video only once, as HomeKit
+# does, survives an ordinary reconnection.
+FROZEN_PICTURE_LIMIT_SECONDS = 30
+
+_PICTURE_CHECK_SECONDS = 0.1
 
 
 class TuyaIpcP2pCameraSession:
@@ -53,6 +63,11 @@ class TuyaIpcP2pCameraSession:
         self._viewing: set[asyncio.Timeout] = set()
         self._cancel_idle_release: Callable[[], None] | None = None
         self._closed = False
+        self._picture: bytes | None = None
+        self._picture_since = 0.0
+        self._picture_expired = False
+        # Without a viewer, this is what notes when the last picture arrived.
+        stream.add_state_listener(self._note_picture)
 
     @property
     def stream(self) -> CameraStream:
@@ -92,6 +107,7 @@ class TuyaIpcP2pCameraSession:
             if self._closed or self._stream.running:
                 return
             LOGGER.debug("Camera %s: connecting", self._number)
+            self._picture_since = asyncio.get_running_loop().time()
             await self._stream.async_start()
 
     @asynccontextmanager
@@ -118,28 +134,30 @@ class TuyaIpcP2pCameraSession:
             self._viewers -= 1
             self._release_later()
 
-    async def async_wait_until_live(self, timeout_seconds: float) -> bool:
+    def current_picture(self) -> bytes | None:
         """
-        Wait until frames are arriving, and return whether they are.
+        Return the picture to show now, or nothing once it is too old.
 
-        The SDK keeps the last frame of a connection that ended and hands it out
-        as the first of the next, so having a frame does not mean being live.
+        The SDK keeps the last picture of a connection that ended. It bridges a
+        short drop, and the time a released camera takes to connect again, but it
+        never stays longer than the limit: neither a new viewer nor a new connection
+        brings back a picture that already ran out, only a new one does.
         """
-        live = asyncio.Event()
+        self._note_picture()
+        shown_for = asyncio.get_running_loop().time() - self._picture_since
+        if shown_for >= FROZEN_PICTURE_LIMIT_SECONDS:
+            self._picture_expired = True
+        return None if self._picture_expired else self._picture
 
-        def _note_state() -> None:
-            if self._stream.streaming:
-                live.set()
-
-        stop_listening = self._stream.add_state_listener(_note_state)
+    async def async_wait_for_picture(self, timeout_seconds: float) -> bool:
+        """Wait until there is a picture to show, and return whether there is."""
         try:
-            _note_state()
             async with asyncio.timeout(timeout_seconds):
-                await live.wait()
+                # The SDK does not announce a frame that ends a short silence.
+                while self.current_picture() is None:  # noqa: ASYNC110
+                    await asyncio.sleep(_PICTURE_CHECK_SECONDS)
         except TimeoutError:
             return False
-        finally:
-            stop_listening()
         return True
 
     async def async_close(self) -> None:
@@ -151,6 +169,14 @@ class TuyaIpcP2pCameraSession:
             self._viewing.pop().reschedule(now)
         async with self._lock:
             await self._async_release(self._stream.async_close())
+
+    def _note_picture(self) -> None:
+        """Restart the clock when the camera sent another picture."""
+        # Each frame of the SDK is a new object, even when nothing moved.
+        if self._stream.last_frame is not self._picture:
+            self._picture = self._stream.last_frame
+            self._picture_since = asyncio.get_running_loop().time()
+            self._picture_expired = False
 
     def _release_later(self) -> None:
         """Count the idle time from now on."""
@@ -172,6 +198,11 @@ class TuyaIpcP2pCameraSession:
         async with self._lock:
             used_again = self._viewers or self._cancel_idle_release is not None
             if used_again or self._closed:
+                return
+            if self._stream.needs_power_cycle and not self._stream.streaming:
+                # The SDK makes long pauses between the attempts on this camera, and
+                # a new start would skip the pause. There is nothing to release yet.
+                self._release_later()
                 return
             LOGGER.debug("Camera %s: releasing it, nobody is watching", self._number)
             await self._async_release(self._stream.async_stop())

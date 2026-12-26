@@ -14,9 +14,14 @@ if TYPE_CHECKING:
 
     from .camera_session import TuyaIpcP2pCameraSession
 
-# How long a consumer waits for the first frame of a cold session before the
-# server gives up on it.
+# How long a consumer waits for the first picture of a camera that has none to show
+# before the server gives up on it.
 WARMUP_SECONDS = 45
+
+# Longer than what ending an encoder takes, or it would be interrupted. The server
+# waits this long twice, and only for a consumer that did not leave when its session
+# closed.
+SHUTDOWN_TIMEOUT_SECONDS = 5
 
 
 class TuyaIpcP2pStreamServer:
@@ -83,6 +88,9 @@ class TuyaIpcP2pStreamServer:
             application,
             # The path is what protects a camera, so it stays out of the log.
             access_log=None,
+            # Without it, a consumer that leaves is only noticed on the next write.
+            handler_cancellation=True,
+            shutdown_timeout=SHUTDOWN_TIMEOUT_SECONDS,
         )
         try:
             await runner.setup()
@@ -94,17 +102,19 @@ class TuyaIpcP2pStreamServer:
         return runner
 
     async def _async_serve(self, request: web.Request) -> web.StreamResponse:
-        """Encode one camera until it stops sending or the consumer leaves."""
+        """Encode one camera until its picture is too old or the consumer leaves."""
         session = self._sessions.get(request.match_info["token"])
         if session is None:
             raise web.HTTPNotFound
         response = web.StreamResponse(
             headers={"Content-Type": "video/mp2t", "Cache-Control": "no-cache"}
         )
-        await session.async_connect()
-        if await session.stream.async_wait_for_frame(WARMUP_SECONDS) is not None:
-            await response.prepare(request)
-            await self._encoder.async_transcode(session.stream, response.write)
+        async with session.async_viewing():
+            if await session.async_wait_for_picture(WARMUP_SECONDS):
+                await response.prepare(request)
+                await self._encoder.async_transcode(
+                    session.current_picture, response.write
+                )
         if not response.prepared:
             raise web.HTTPServiceUnavailable
         return response

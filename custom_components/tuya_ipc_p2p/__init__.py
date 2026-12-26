@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, cast
 
 from homeassistant.components.ffmpeg import get_ffmpeg_manager
-from homeassistant.const import CONF_SCAN_INTERVAL, Platform
+from homeassistant.const import CONF_SCAN_INTERVAL, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import TuyaIpcP2pApiClient
@@ -26,7 +26,7 @@ from .streaming import (
 )
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import Event, HomeAssistant
     from homeassistant.helpers.device_registry import AnyDeviceEntry
 
     from .models import (
@@ -70,11 +70,14 @@ async def async_setup_entry(
     }
     stream_server = TuyaIpcP2pStreamServer(sessions, get_ffmpeg_manager(hass).binary)
 
-    async def _async_release() -> None:
-        """Release the cameras."""
+    async def _async_release(_event: Event | None = None) -> None:
+        """Release the cameras, also when stopping, which unloads no entry."""
         await async_release_cameras(sessions, stream_server)
 
     entry.async_on_unload(_async_release)
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_release)
+    )
     coordinator = TuyaIpcP2pCameraStatesCoordinator(
         hass=hass,
         config_entry=entry,

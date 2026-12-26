@@ -10,8 +10,6 @@ from .process_end import async_end_process
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from tuya_ipc_p2p_sdk import CameraStream
-
 _FRAME_INTERVAL_SECONDS = 1 / OUTPUT_FRAME_RATE
 _READ_CHUNK_BYTES = 65536
 _KEPT_MESSAGE_BYTES = 500
@@ -31,10 +29,12 @@ class TuyaIpcP2pEncoder:
         self._ffmpeg_binary = ffmpeg_binary
 
     async def async_transcode(
-        self, stream: CameraStream, write: Callable[[bytes], Awaitable[None]]
+        self,
+        picture: Callable[[], bytes | None],
+        write: Callable[[bytes], Awaitable[None]],
     ) -> None:
         """
-        Encode a camera until it stops sending or the consumer leaves.
+        Encode a camera until there is no picture to show or the consumer leaves.
 
         The process never outlives this call, however it ends.
         """
@@ -53,7 +53,7 @@ class TuyaIpcP2pEncoder:
         try:
             async with asyncio.TaskGroup() as tasks:
                 feeding = tasks.create_task(
-                    _async_feed(cast("asyncio.StreamWriter", process.stdin), stream)
+                    _async_feed(cast("asyncio.StreamWriter", process.stdin), picture)
                 )
                 listening = tasks.create_task(
                     _async_collect(
@@ -79,16 +79,18 @@ class TuyaIpcP2pEncoder:
             await async_end_process(process)
 
 
-async def _async_feed(encoder: asyncio.StreamWriter, stream: CameraStream) -> None:
+async def _async_feed(
+    encoder: asyncio.StreamWriter, picture: Callable[[], bytes | None]
+) -> None:
     """
-    Write the latest frame at a steady cadence for as long as the camera is live.
+    Write the picture to show at a steady cadence for as long as there is one.
 
-    A camera that stopped closes the input, which makes the encoder finish and the
-    consumer see the end of the stream instead of a picture that froze.
+    Without one the input closes, which makes the encoder finish and the consumer
+    see the end of the stream instead of a picture that froze.
     """
     try:
-        while stream.last_frame is not None:
-            encoder.write(stream.last_frame)
+        while (frame := picture()) is not None:
+            encoder.write(frame)
             await encoder.drain()
             await asyncio.sleep(_FRAME_INTERVAL_SECONDS)
     except ConnectionError:

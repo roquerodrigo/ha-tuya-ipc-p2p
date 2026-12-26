@@ -51,6 +51,7 @@ class TuyaIpcP2pCamera(TuyaIpcP2pEntity, Camera):
         TuyaIpcP2pEntity.__init__(self, coordinator, camera, session)
         Camera.__init__(self)
         self._stream_server = stream_server
+        self._was_streaming = False
 
     @property
     def unique_id(self) -> str:
@@ -65,6 +66,9 @@ class TuyaIpcP2pCamera(TuyaIpcP2pEntity, Camera):
     async def async_added_to_hass(self) -> None:
         """Connect to the camera at once when it is to be kept connected."""
         await super().async_added_to_hass()
+        self.async_on_remove(
+            self._camera_session.stream.add_state_listener(self._reopen_video)
+        )
         if self._camera_session.keep_connected:
             await self._camera_session.async_connect()
 
@@ -130,3 +134,17 @@ class TuyaIpcP2pCamera(TuyaIpcP2pEntity, Camera):
             except ConnectionError:
                 LOGGER.debug("An MJPEG viewer went away")
         return response
+
+    def _reopen_video(self) -> None:
+        """
+        Make Home Assistant open the H.264 video again as soon as the camera is back.
+
+        After a failure its stream waits before the next attempt, 10 seconds longer
+        each time, which adds up to minutes after a long outage. A stream that is
+        not waiting is left alone, because this restarts it.
+        """
+        was_streaming, self._was_streaming = self._was_streaming, self.is_streaming
+        if was_streaming or not self._was_streaming or self.stream is None:
+            return
+        if not self.stream.available:
+            self.stream.update_source(self.stream.source)

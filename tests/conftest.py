@@ -12,6 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.tuya_ipc_p2p.const import DOMAIN
 
 from .fake_ffmpeg import FakeFfmpeg
+from .frozen_clock import FrozenClock
 from .tuya_cloud import FakeCamera, FakeCloud, FakeSession
 
 if TYPE_CHECKING:
@@ -60,6 +61,12 @@ def fail_on_deprecated_usage(caplog) -> Generator:
         for record in caplog.get_records(phase)
         if record.name == "homeassistant.helpers.frame"
     ]
+
+
+@pytest.fixture
+def clock(freezer) -> FrozenClock:
+    """Stop the clock, which only moves when the test says so."""
+    return FrozenClock(freezer)
 
 
 @pytest.fixture
