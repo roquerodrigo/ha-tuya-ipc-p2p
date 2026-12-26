@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_SCAN_INTERVAL
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.tuya_ipc_p2p import (
     async_reload_entry,
@@ -69,9 +69,7 @@ async def test_scan_interval_defaults_to_const(hass, setup_integration):
     )
 
 
-async def test_scan_interval_picks_up_options(
-    hass, mock_api_client, enable_custom_integrations
-):
+async def test_scan_interval_picks_up_options(hass, mock_api_client):
     entry = MockConfigEntry(
         domain=DOMAIN,
         data=copy.deepcopy(ENTRY_DATA),
@@ -84,9 +82,7 @@ async def test_scan_interval_picks_up_options(
     assert entry.runtime_data.coordinator.update_interval == timedelta(seconds=90)
 
 
-async def test_motion_sensitivity_reaches_the_stream(
-    hass, mock_api_client, streams, enable_custom_integrations
-):
+async def test_motion_sensitivity_reaches_the_stream(hass, mock_api_client, streams):
     entry = MockConfigEntry(
         domain=DOMAIN,
         data=copy.deepcopy(ENTRY_DATA),
@@ -104,7 +100,9 @@ async def test_remove_device_refuses_a_camera_the_entry_configures(
 ):
     from homeassistant.helpers import device_registry as dr
 
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, DEVICE_ID)})
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, DEVICE_ID), setup_integration.entry_id
+    )
     assert device is not None
     assert not await async_remove_config_entry_device(hass, setup_integration, device)
 

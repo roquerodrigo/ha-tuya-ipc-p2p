@@ -58,7 +58,9 @@ async def test_the_device_carries_the_camera_name(hass, setup_integration):
 
     from custom_components.tuya_ipc_p2p.const import DOMAIN, MANUFACTURER
 
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, DEVICE_ID)})
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, DEVICE_ID), setup_integration.entry_id
+    )
     assert device is not None
     assert device.name == "Feeder"
     assert device.manufacturer == MANUFACTURER

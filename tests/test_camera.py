@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 from homeassistant.components.camera import async_get_image
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
@@ -98,7 +98,7 @@ async def test_a_camera_the_account_reports_offline_is_unavailable(
 
 
 async def test_on_demand_starts_the_session_only_when_something_asks(
-    hass, mock_api_client, streams, enable_custom_integrations
+    hass, mock_api_client, streams
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -119,7 +119,7 @@ async def test_on_demand_starts_the_session_only_when_something_asks(
 
 
 async def test_on_demand_releases_the_session_once_nobody_is_watching(
-    hass, mock_api_client, streams, enable_custom_integrations
+    hass, mock_api_client, streams
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -156,7 +156,7 @@ async def test_keep_connected_never_schedules_an_idle_shutdown(
 
 
 async def test_a_viewer_still_watching_defers_the_idle_shutdown(
-    hass, mock_api_client, streams, enable_custom_integrations
+    hass, mock_api_client, streams
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -199,7 +199,7 @@ async def test_the_camera_offers_a_stream_source_for_ffmpeg_consumers(
 
 
 async def test_asking_for_a_stream_source_brings_the_session_up(
-    hass, mock_api_client, streams, enable_custom_integrations, socket_enabled
+    hass, mock_api_client, streams, socket_enabled
 ):
     from homeassistant.components.camera import async_get_stream_source
 

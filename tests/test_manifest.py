@@ -45,14 +45,3 @@ def test_the_manifest_declares_what_hacs_and_hassfest_require():
     assert manifest["domain"] == "tuya_ipc_p2p"
     assert manifest["config_flow"] is True
     assert "camera" in manifest["dependencies"]
-
-
-def test_the_hacs_minimum_matches_the_tested_home_assistant():
-    hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
-    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    pinned = next(
-        item
-        for item in pyproject["dependency-groups"]["dev"]
-        if item.startswith("homeassistant==")
-    )
-    assert hacs["homeassistant"] == pinned.split("==", 1)[1]

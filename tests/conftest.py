@@ -12,8 +12,6 @@ if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
 
-pytest_plugins = "pytest_homeassistant_custom_component"
-
 
 @pytest.fixture
 def camera_states() -> dict:
@@ -77,7 +75,7 @@ def mock_ffmpeg_manager(fake_encoder):
 
 @pytest.fixture
 def config_entry(hass):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.tuya_ipc_p2p.const import DOMAIN
 
@@ -92,9 +90,7 @@ def config_entry(hass):
 
 
 @pytest.fixture
-async def setup_integration(
-    hass, mock_api_client, config_entry, enable_custom_integrations
-):
+async def setup_integration(hass, mock_api_client, config_entry):
     await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     return config_entry

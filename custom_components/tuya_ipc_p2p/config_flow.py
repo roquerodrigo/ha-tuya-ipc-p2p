@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-import voluptuous as vol
+import probatio
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
@@ -32,27 +32,27 @@ if TYPE_CHECKING:
     )
 
 
-def _credentials_schema(defaults: Mapping[str, str] | None = None) -> vol.Schema:
+def _credentials_schema(defaults: Mapping[str, str] | None = None) -> probatio.Schema:
     """Build the account form, optionally pre-filled from an existing entry."""
     known = defaults or {}
-    return vol.Schema(
+    return probatio.Schema(
         {
-            vol.Required(
+            probatio.Required(
                 "email",
-                default=known.get("email", vol.UNDEFINED),
+                default=known.get("email", probatio.UNDEFINED),
             ): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.EMAIL),
             ),
-            vol.Required("password"): selector.TextSelector(
+            probatio.Required("password"): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD),
             ),
-            vol.Required(
+            probatio.Required(
                 "country_code",
-                default=known.get("country_code", vol.UNDEFINED),
+                default=known.get("country_code", probatio.UNDEFINED),
             ): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT),
             ),
-            vol.Required(
+            probatio.Required(
                 "region",
                 default=known.get("region", DEFAULT_REGION),
             ): selector.SelectSelector(

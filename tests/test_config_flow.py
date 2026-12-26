@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.tuya_ipc_p2p.const import DOMAIN
 from custom_components.tuya_ipc_p2p.exceptions import (
@@ -54,15 +54,13 @@ async def _start_user_flow(hass):
     )
 
 
-async def test_step_user_shows_form(hass, enable_custom_integrations):
+async def test_step_user_shows_form(hass):
     result = await _start_user_flow(hass)
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "user"
 
 
-async def test_step_user_success_persists_the_account_and_its_cameras(
-    hass, api_client, enable_custom_integrations
-):
+async def test_step_user_success_persists_the_account_and_its_cameras(hass, api_client):
     flow = await _start_user_flow(hass)
     result = await hass.config_entries.flow.async_configure(
         flow["flow_id"], user_input=USER_INPUT
@@ -74,9 +72,7 @@ async def test_step_user_success_persists_the_account_and_its_cameras(
     assert result["data"]["cameras"] == DISCOVERED
 
 
-async def test_step_user_success_sets_unique_id(
-    hass, api_client, enable_custom_integrations
-):
+async def test_step_user_success_sets_unique_id(hass, api_client):
     flow = await _start_user_flow(hass)
     await hass.config_entries.flow.async_configure(
         flow["flow_id"], user_input=USER_INPUT
@@ -84,7 +80,7 @@ async def test_step_user_success_sets_unique_id(
     assert hass.config_entries.async_entries(DOMAIN)[0].unique_id == "user_example_com"
 
 
-async def test_step_user_duplicate_aborts(hass, api_client, enable_custom_integrations):
+async def test_step_user_duplicate_aborts(hass, api_client):
     first = await _start_user_flow(hass)
     await hass.config_entries.flow.async_configure(
         first["flow_id"], user_input=USER_INPUT
@@ -97,7 +93,7 @@ async def test_step_user_duplicate_aborts(hass, api_client, enable_custom_integr
     assert result["reason"] == "already_configured"
 
 
-async def test_step_user_without_a_camera_says_so(hass, enable_custom_integrations):
+async def test_step_user_without_a_camera_says_so(hass):
     with _patched_client(cameras=[]):
         flow = await _start_user_flow(hass)
         result = await hass.config_entries.flow.async_configure(
@@ -115,9 +111,7 @@ async def test_step_user_without_a_camera_says_so(hass, enable_custom_integratio
         (TuyaIpcP2pApiClientError("oops"), "unknown"),
     ],
 )
-async def test_step_user_maps_failures_onto_form_errors(
-    hass, enable_custom_integrations, error, expected
-):
+async def test_step_user_maps_failures_onto_form_errors(hass, error, expected):
     with _patched_client(verify_error=error):
         flow = await _start_user_flow(hass)
         result = await hass.config_entries.flow.async_configure(
@@ -135,16 +129,14 @@ def _existing_entry(hass) -> MockConfigEntry:
     return entry
 
 
-async def test_reauth_shows_confirm_form(hass, enable_custom_integrations):
+async def test_reauth_shows_confirm_form(hass):
     entry = _existing_entry(hass)
     result = await entry.start_reauth_flow(hass)
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "reauth_confirm"
 
 
-async def test_reauth_updates_the_password_and_keeps_the_cameras(
-    hass, api_client, enable_custom_integrations
-):
+async def test_reauth_updates_the_password_and_keeps_the_cameras(hass, api_client):
     entry = _existing_entry(hass)
     flow = await entry.start_reauth_flow(hass)
     result = await hass.config_entries.flow.async_configure(
@@ -156,7 +148,7 @@ async def test_reauth_updates_the_password_and_keeps_the_cameras(
     assert entry.data["cameras"] == ENTRY_DATA["cameras"]
 
 
-async def test_reauth_does_not_rediscover(hass, enable_custom_integrations):
+async def test_reauth_does_not_rediscover(hass):
     with _patched_client() as instance:
         entry = _existing_entry(hass)
         flow = await entry.start_reauth_flow(hass)
@@ -166,9 +158,7 @@ async def test_reauth_does_not_rediscover(hass, enable_custom_integrations):
         instance.async_discover_cameras.assert_not_awaited()
 
 
-async def test_reauth_with_another_account_aborts(
-    hass, api_client, enable_custom_integrations
-):
+async def test_reauth_with_another_account_aborts(hass, api_client):
     entry = _existing_entry(hass)
     flow = await entry.start_reauth_flow(hass)
     result = await hass.config_entries.flow.async_configure(
@@ -179,7 +169,7 @@ async def test_reauth_with_another_account_aborts(
     assert entry.data["email"] == "user@example.com"
 
 
-async def test_reauth_auth_error_shows_auth(hass, enable_custom_integrations):
+async def test_reauth_auth_error_shows_auth(hass):
     with _patched_client(verify_error=TuyaIpcP2pApiClientAuthenticationError("no")):
         entry = _existing_entry(hass)
         flow = await entry.start_reauth_flow(hass)
@@ -190,7 +180,7 @@ async def test_reauth_auth_error_shows_auth(hass, enable_custom_integrations):
     assert result["errors"]["base"] == "auth"
 
 
-async def test_reconfigure_refreshes_the_camera_list(hass, enable_custom_integrations):
+async def test_reconfigure_refreshes_the_camera_list(hass):
     replacement = [{"device_id": "another", "name": "Doorbell", "local_key": "key"}]
     with _patched_client(cameras=replacement):
         entry = _existing_entry(hass)
@@ -204,9 +194,7 @@ async def test_reconfigure_refreshes_the_camera_list(hass, enable_custom_integra
     assert entry.data["cameras"] == replacement
 
 
-async def test_reconfigure_with_another_account_aborts(
-    hass, api_client, enable_custom_integrations
-):
+async def test_reconfigure_with_another_account_aborts(hass, api_client):
     entry = _existing_entry(hass)
     flow = await entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(
