@@ -1,6 +1,5 @@
-from __future__ import annotations
-
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -64,7 +63,7 @@ def _authored_entity_keys() -> set[tuple[str, str]]:
 
 async def test_entity_translation_keys_and_authored_names_agree(
     hass,
-    setup_integration,
+    loaded_entry,
 ):
     """
     Every translation key an entity asks for is authored, and vice versa.
@@ -102,3 +101,21 @@ def test_no_empty_translation_values():
             for part in key.split("."):
                 value = value[part]
             assert value, f"{path.name} has empty value for {key}"
+
+
+def _placeholders(data: dict, prefix: str = "") -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for key, value in data.items():
+        if isinstance(value, dict):
+            found |= _placeholders(value, f"{prefix}{key}.")
+        else:
+            found[f"{prefix}{key}"] = set(re.findall(r"{(\w+)}", value))
+    return found
+
+
+@pytest.mark.parametrize("path", _translation_files(), ids=lambda path: path.stem)
+def test_placeholders_match_en(path):
+    """A renamed placeholder passes the key check and reaches the user in braces."""
+    english = json.loads((TRANSLATIONS_DIR / "en.json").read_text(encoding="utf-8"))
+    locale = json.loads(path.read_text(encoding="utf-8"))
+    assert _placeholders(locale) == _placeholders(english)

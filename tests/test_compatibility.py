@@ -127,6 +127,7 @@ async def test_states_and_attributes(hass, existing_entry, camera):
                 "attribution": "Data provided by the Tuya cloud",
                 "device_class": "motion",
                 "friendly_name": "Porch Motion",
+                "icon": "mdi:motion-sensor-off",
             },
         ),
     }

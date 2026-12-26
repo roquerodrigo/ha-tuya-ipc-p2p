@@ -1,119 +1,106 @@
-from __future__ import annotations
+import pytest
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from tuya_ipc_p2p_sdk import TuyaIpcP2pAuthenticationError, TuyaIpcP2pConnectionError
 
-import copy
-from datetime import timedelta
+from custom_components.tuya_ipc_p2p import async_remove_config_entry_device
+from custom_components.tuya_ipc_p2p.const import DEFAULT_SCAN_INTERVAL_SECONDS, DOMAIN
 
-from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_SCAN_INTERVAL
-from pytest_homeassistant.common import MockConfigEntry
-
-from custom_components.tuya_ipc_p2p import (
-    async_reload_entry,
-    async_remove_config_entry_device,
-)
-from custom_components.tuya_ipc_p2p.const import (
-    DEFAULT_SCAN_INTERVAL_SECONDS,
-    DOMAIN,
-)
-from tests.doubles import DEVICE_ID, ENTRY_DATA
+from .conftest import CREDENTIALS, DEVICE_ID, eventually
 
 
-async def test_setup_entry_loads_successfully(hass, setup_integration):
-    assert setup_integration.state == ConfigEntryState.LOADED
+async def test_setup_signs_in_with_the_account_of_the_entry(loaded_entry, cloud):
+    assert loaded_entry.state is ConfigEntryState.LOADED
+    assert cloud.logins == [tuple(CREDENTIALS.values())]
 
 
-async def test_setup_entry_creates_one_entity_per_platform(hass, setup_integration):
-    assert len(hass.states.async_all("camera")) == 1
-    assert len(hass.states.async_all("binary_sensor")) == 1
+async def test_setup_creates_two_entities_per_camera(hass, loaded_entry):
+    entities = er.async_entries_for_config_entry(
+        er.async_get(hass), loaded_entry.entry_id
+    )
+    assert {item.domain for item in entities} == {"binary_sensor", "camera"}
+    assert len(entities) == 2
 
 
-async def test_setup_entry_builds_one_stream_per_camera(
-    hass, setup_integration, streams
+async def test_unload_releases_the_camera(hass, loaded_entry, camera):
+    await eventually(lambda: camera.session)
+    assert await hass.config_entries.async_unload(loaded_entry.entry_id)
+    assert loaded_entry.state is ConfigEntryState.NOT_LOADED
+    assert camera.session is None
+
+
+async def test_a_reload_connects_only_after_the_release(hass, loaded_entry, camera):
+    await eventually(lambda: camera.session)
+    assert await hass.config_entries.async_reload(loaded_entry.entry_id)
+    await eventually(lambda: camera.session)
+    assert len(camera.sessions) == 2
+
+
+async def test_setup_retries_when_the_cloud_is_unreachable(
+    hass, config_entry, cloud, camera
 ):
-    assert set(setup_integration.runtime_data.streams) == {DEVICE_ID}
-    assert streams[DEVICE_ID].local_key == ENTRY_DATA["cameras"][0]["local_key"]
+    cloud.list_error = TuyaIpcP2pConnectionError("timed out")
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert "timed out" in config_entry.reason
+    assert camera.sessions == []
+
+    cloud.list_error = None
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.config_entries.async_unload(config_entry.entry_id)
 
 
-async def test_setup_entry_registers_update_listener(hass, setup_integration):
-    assert len(setup_integration.update_listeners) == 1
-
-
-async def test_unload_entry_stops_every_stream(hass, setup_integration, camera_stream):
-    assert await hass.config_entries.async_unload(setup_integration.entry_id)
-    await hass.async_block_till_done()
-    assert setup_integration.state == ConfigEntryState.NOT_LOADED
-    assert camera_stream.stop_calls >= 1
-
-
-async def test_unload_entry_closes_the_client(hass, setup_integration, mock_api_client):
-    await hass.config_entries.async_unload(setup_integration.entry_id)
-    await hass.async_block_till_done()
-    mock_api_client.async_close.assert_awaited()
-
-
-async def test_reload_entry_restores_loaded_state(hass, setup_integration):
-    await async_reload_entry(hass, setup_integration)
-    await hass.async_block_till_done()
-    assert setup_integration.state == ConfigEntryState.LOADED
-
-
-async def test_runtime_data_populated(hass, setup_integration):
-    assert setup_integration.runtime_data.client is not None
-    assert setup_integration.runtime_data.coordinator is not None
-    assert setup_integration.runtime_data.integration is not None
-
-
-async def test_scan_interval_defaults_to_const(hass, setup_integration):
-    assert setup_integration.runtime_data.coordinator.update_interval == timedelta(
-        seconds=DEFAULT_SCAN_INTERVAL_SECONDS
-    )
-
-
-async def test_scan_interval_picks_up_options(hass, mock_api_client):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data=copy.deepcopy(ENTRY_DATA),
-        options={CONF_SCAN_INTERVAL: 90},
-        unique_id="user-example-com",
-    )
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.runtime_data.coordinator.update_interval == timedelta(seconds=90)
-
-
-async def test_motion_sensitivity_reaches_the_stream(hass, mock_api_client, streams):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data=copy.deepcopy(ENTRY_DATA),
-        options={"motion_sensitivity": 12},
-        unique_id="user-example-com",
-    )
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert streams[DEVICE_ID].motion_sensitivity == 12
-
-
-async def test_remove_device_refuses_a_camera_the_entry_configures(
-    hass, setup_integration
+async def test_setup_starts_reauth_when_the_credentials_are_rejected(
+    hass, config_entry, cloud
 ):
-    from homeassistant.helpers import device_registry as dr
+    cloud.login_error = TuyaIpcP2pAuthenticationError("Failed to log in: rejected")
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.SETUP_ERROR
+    [flow] = hass.config_entries.flow.async_progress()
+    assert flow["context"]["source"] == SOURCE_REAUTH
 
+
+async def test_a_platform_that_fails_releases_the_camera(
+    hass, config_entry, cloud, camera, monkeypatch
+):
+    async def _fail(entry, _platforms):
+        await entry.runtime_data.sessions[DEVICE_ID].async_connect()
+        await eventually(lambda: camera.session)
+        message = "platform not found"
+        raise ImportError(message)
+
+    monkeypatch.setattr(hass.config_entries, "async_forward_entry_setups", _fail)
+    assert not await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.SETUP_ERROR
+    assert camera.session is None
+
+
+@pytest.mark.parametrize(
+    ("options", "seconds"),
+    [({}, DEFAULT_SCAN_INTERVAL_SECONDS), ({"scan_interval": 90.0}, 90)],
+)
+async def test_polling_interval(loaded_entry, seconds):
+    interval = loaded_entry.runtime_data.coordinator.update_interval
+    assert interval.total_seconds() == seconds
+
+
+async def test_a_configured_camera_cannot_be_removed(hass, loaded_entry):
     device = dr.async_get(hass).async_get_device_by_identifier(
-        (DOMAIN, DEVICE_ID), setup_integration.entry_id
+        (DOMAIN, DEVICE_ID), loaded_entry.entry_id
     )
-    assert device is not None
-    assert not await async_remove_config_entry_device(hass, setup_integration, device)
+    assert not await async_remove_config_entry_device(hass, loaded_entry, device)
+    await hass.config_entries.async_unload(loaded_entry.entry_id)
+    assert not await async_remove_config_entry_device(hass, loaded_entry, device)
 
 
-async def test_remove_device_allows_a_camera_the_entry_no_longer_configures(
-    hass, setup_integration
-):
-    from homeassistant.helpers import device_registry as dr
-
+async def test_a_stale_camera_can_be_removed_even_when_unloaded(hass, loaded_entry):
     stale = dr.async_get(hass).async_get_or_create(
-        config_entry_id=setup_integration.entry_id,
+        config_entry_id=loaded_entry.entry_id,
         identifiers={(DOMAIN, "camera-that-went-away")},
     )
-    assert await async_remove_config_entry_device(hass, setup_integration, stale)
+    assert await async_remove_config_entry_device(hass, loaded_entry, stale)
+    await hass.config_entries.async_unload(loaded_entry.entry_id)
+    assert await async_remove_config_entry_device(hass, loaded_entry, stale)

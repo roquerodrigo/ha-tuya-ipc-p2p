@@ -1,106 +1,124 @@
-from __future__ import annotations
-
+import asyncio
 import copy
+from base64 import b64decode
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
 
-from tests.doubles import CAMERA_STATES, DEVICE_ID, ENTRY_DATA, FakeCameraStream
+from custom_components.tuya_ipc_p2p.const import DOMAIN
+
+from .fake_ffmpeg import FakeFfmpeg
+from .tuya_cloud import FakeCamera, FakeCloud, FakeSession
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-    from pathlib import Path
+
+DEVICE_ID = "eb32bf0cd7c898317cxwf9"
+LOCAL_KEY = "0123456789abcdef"
+
+JPEG = b64decode(
+    "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgoKC8oLzc3Nzc3"
+    "N0E8QUNDQ0FBQUFDQ0NISEhVVVVISEhDQ0hIUFBVVVxfXFdXVVdfX2RkZHh4c3OMjJGsrM//"
+    "xABKAAEAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAA"
+    "AAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAMABAAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8A"
+    "AAAAAAAAAAAAAAAAAAAAAAAA/9k="
+)
+
+CREDENTIALS = {
+    "email": "user@example.com",
+    "password": "hunter2",
+    "country_code": "55",
+    "region": "us",
+}
+ENTRY_DATA = {
+    **CREDENTIALS,
+    "cameras": [{"device_id": DEVICE_ID, "name": "Feeder", "local_key": LOCAL_KEY}],
+}
+UNIQUE_ID = "user_example_com"
+
+CAMERA_ENTITY = "camera.feeder"
+MOTION_ENTITY = "binary_sensor.feeder_motion"
+
+
+async def eventually(condition, timeout_seconds=5):
+    """Wait for what a task, a connection or a process does on its own."""
+    async with asyncio.timeout(timeout_seconds):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+@pytest.fixture(autouse=True)
+def fail_on_deprecated_usage(caplog) -> Generator:
+    yield
+    assert not [
+        record.getMessage()
+        for phase in ("setup", "call")
+        for record in caplog.get_records(phase)
+        if record.name == "homeassistant.helpers.frame"
+    ]
 
 
 @pytest.fixture
-def camera_states() -> dict:
-    return copy.deepcopy(CAMERA_STATES)
+def camera() -> FakeCamera:
+    return FakeCamera(DEVICE_ID, "Feeder", LOCAL_KEY)
 
 
 @pytest.fixture
-def streams() -> dict[str, FakeCameraStream]:
+def cloud(camera) -> Generator:
+    """Replace the network of the SDK, everywhere it is used."""
+    cloud = FakeCloud(camera)
+    with (
+        patch("tuya_ipc_p2p_sdk.client.GatewayClient", cloud.gateway),
+        patch("tuya_ipc_p2p_sdk.client.CameraStream", cloud.camera_stream),
+        patch("tuya_ipc_p2p_sdk.camera_stream.StreamSession", FakeSession),
+    ):
+        yield cloud
+
+
+@pytest.fixture
+def ffmpeg(tmp_path) -> FakeFfmpeg:
+    return FakeFfmpeg(tmp_path)
+
+
+@pytest.fixture
+def options() -> dict:
+    """Return the options of the entry; a test module overrides them."""
     return {}
 
 
 @pytest.fixture
-def mock_api_client(camera_states, streams) -> Generator:
-    def create_stream(device_id, local_key, motion_sensitivity):
-        stream = FakeCameraStream(device_id, local_key, motion_sensitivity)
-        streams[device_id] = stream
-        return stream
-
-    with patch("custom_components.tuya_ipc_p2p.TuyaIpcP2pApiClient") as mock_class:
-        instance = mock_class.return_value
-        instance.async_verify_credentials = AsyncMock(return_value=None)
-        instance.async_camera_states = AsyncMock(return_value=camera_states)
-        instance.async_discover_cameras = AsyncMock(
-            return_value=copy.deepcopy(ENTRY_DATA["cameras"])
-        )
-        instance.async_close = AsyncMock(return_value=None)
-        instance.create_stream = create_stream
-        yield instance
-
-
-# An encoder that needs no ffmpeg on the machine running the tests. It records
-# its pid so a test can prove the process is reaped, and answers every read of
-# its stdin with a chunk that starts like an MPEG-TS packet.
-FAKE_ENCODER = """#!/usr/bin/env python3
-import os, pathlib, sys
-
-pathlib.Path(__file__ + ".pid").write_text(str(os.getpid()))
-out = sys.stdout.buffer
-while sys.stdin.buffer.read1(65536):
-    out.write(b"\\x47" + bytes(1879))
-    out.flush()
-"""
-
-
-@pytest.fixture
-def fake_encoder(tmp_path_factory) -> Path:
-    """Write the stand-in encoder and return the path to it."""
-    path = tmp_path_factory.mktemp("encoder") / "fake-encoder"
-    path.write_text(FAKE_ENCODER)
-    path.chmod(0o755)
-    return path
-
-
-@pytest.fixture(autouse=True)
-def mock_ffmpeg_manager(fake_encoder):
-    """Home Assistant resolves the encoder binary through its ffmpeg integration."""
-    with patch("custom_components.tuya_ipc_p2p.get_ffmpeg_manager") as manager:
-        manager.return_value.binary = str(fake_encoder)
-        yield manager
-
-
-@pytest.fixture
-def config_entry(hass):
-    from pytest_homeassistant.common import MockConfigEntry
-
-    from custom_components.tuya_ipc_p2p.const import DOMAIN
-
+async def config_entry(hass, options, ffmpeg):
+    await async_setup_component(
+        hass, "ffmpeg", {"ffmpeg": {"ffmpeg_bin": str(ffmpeg.path)}}
+    )
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data=copy.deepcopy(ENTRY_DATA),
         title=ENTRY_DATA["email"],
-        unique_id="user-example-com",
+        data=copy.deepcopy(ENTRY_DATA),
+        options=options,
+        unique_id=UNIQUE_ID,
     )
     entry.add_to_hass(hass)
     return entry
 
 
 @pytest.fixture
-async def setup_integration(hass, mock_api_client, config_entry):
-    await hass.config_entries.async_setup(config_entry.entry_id)
+async def loaded_entry(hass, config_entry, cloud):
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
-    return config_entry
+    yield config_entry
+    if config_entry.state is ConfigEntryState.LOADED:
+        await hass.config_entries.async_unload(config_entry.entry_id)
 
 
 @pytest.fixture
-def camera_stream(streams) -> FakeCameraStream:
-    return streams[DEVICE_ID]
-
-
-@pytest.fixture
-def stream_server(setup_integration):
-    return setup_integration.runtime_data.stream_server
+async def live_camera(loaded_entry, camera) -> FakeCamera:
+    """Return the camera of a loaded entry once it is connected and filming."""
+    camera.filming = JPEG
+    await loaded_entry.runtime_data.sessions[DEVICE_ID].async_connect()
+    await eventually(lambda: camera.session is not None and camera.session.frame_count)
+    return camera

@@ -33,7 +33,6 @@ class FakeCamera:
         self.filming = None
         self.may_disconnect = asyncio.Event()
         self.may_disconnect.set()
-        self.disconnect_error = None
         self.sessions = []
         self.session = None
 
@@ -92,8 +91,6 @@ class FakeSession:
         await self.camera.may_disconnect.wait()
         if self.camera.session is self:
             self.camera.session = None
-        if self.camera.disconnect_error is not None:
-            raise self.camera.disconnect_error
 
 
 class FakeCloud:
@@ -106,7 +103,6 @@ class FakeCloud:
         self.polls = 0
         self.login_error = None
         self.list_error = None
-        self.stall_timeout_seconds = 60.0
 
     def gateway(self, region, _device_fingerprint, session):
         """Replace the ``GatewayClient`` of the SDK."""
@@ -118,7 +114,6 @@ class FakeCloud:
             *arguments,
             **{
                 **options,
-                "stall_timeout_seconds": self.stall_timeout_seconds,
                 "retry_min_seconds": 0.01,
                 "retry_max_seconds": 0.01,
                 "session_cooldown_seconds": 0.0,
