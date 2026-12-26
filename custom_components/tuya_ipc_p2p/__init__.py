@@ -17,6 +17,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinators import TuyaIpcP2pCameraStatesCoordinator
+from .devices import async_update_device_names
 from .issues import TuyaIpcP2pCameraHealth, async_clear_camera_issues
 from .models import TuyaIpcP2pData
 from .streaming import (
@@ -101,6 +102,11 @@ async def async_setup_entry(
         entry.async_on_unload(health.async_watch())
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(
+        coordinator.async_add_listener(
+            lambda: async_update_device_names(hass, entry, coordinator.data)
+        )
+    )
     return True
 
 
