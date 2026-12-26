@@ -129,7 +129,7 @@ class TuyaIpcP2pFlowHandler(ConfigFlow, domain=DOMAIN):
         self, user_input: TuyaIpcP2pCredentials, *, discover: bool
     ) -> dict[str, str]:
         """Test the account and return the form errors, empty on success."""
-        session = async_create_clientsession(self.hass)
+        session = async_create_clientsession(self.hass, auto_cleanup=False)
         client = TuyaIpcP2pApiClient(
             email=user_input["email"],
             password=user_input["password"],
@@ -150,6 +150,8 @@ class TuyaIpcP2pFlowHandler(ConfigFlow, domain=DOMAIN):
         except TuyaIpcP2pApiClientError:
             LOGGER.exception("Failed to validate the account")
             return {"base": "unknown"}
+        finally:
+            session.detach()
         if discover and not self._cameras:
             return {"base": "no_cameras"}
         return {}

@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, cast
 
 import probatio
-from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.helpers import selector
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from ..models import TuyaIpcP2pOptionsData
 
 
-class TuyaIpcP2pOptionsFlow(OptionsFlow):
+class TuyaIpcP2pOptionsFlow(OptionsFlowWithReload):
     """Edit the options and reload the entry when they change."""
 
     async def async_step_init(
