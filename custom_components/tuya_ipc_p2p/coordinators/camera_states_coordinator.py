@@ -3,11 +3,16 @@
 from typing import TYPE_CHECKING
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+    UpdateFailedUnreachable,
+)
 from homeassistant.util import dt as dt_util
 
 from ..api import (
     TuyaIpcP2pApiClientAuthenticationError,
+    TuyaIpcP2pApiClientCommunicationError,
     TuyaIpcP2pApiClientError,
 )
 from ..const import DOMAIN, FAILURE_GRACE_PERIOD, LOGGER
@@ -62,7 +67,10 @@ class TuyaIpcP2pCameraStatesCoordinator(
         try:
             states = await self._client.async_camera_states(frozenset(self._sessions))
         except TuyaIpcP2pApiClientAuthenticationError as exception:
-            raise ConfigEntryAuthFailed(exception) from exception
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="invalid_auth",
+            ) from exception
         except TuyaIpcP2pApiClientError as exception:
             return self._last_known_or_raise(exception)
         self._first_failure_at = None
@@ -97,4 +105,14 @@ class TuyaIpcP2pCameraStatesCoordinator(
         ):
             LOGGER.debug("Serving the last known camera states: %s", exception)
             return last_known
-        raise UpdateFailed(exception) from exception
+        # An unreachable cloud is logged as information, anything else as an error.
+        failure = (
+            UpdateFailedUnreachable
+            if isinstance(exception, TuyaIpcP2pApiClientCommunicationError)
+            else UpdateFailed
+        )
+        raise failure(
+            translation_domain=DOMAIN,
+            translation_key="update_failed",
+            translation_placeholders={"error": str(exception)},
+        ) from exception
