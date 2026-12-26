@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.0.0](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/compare/v1.2.2...v2.0.0) (2026-12-26)
+
+This release requires Home Assistant 2026.12.3 and fixes frozen video, camera disconnections during viewing, slow reloads and identifiers in diagnostics.
+
+### Breaking changes
+
+- Home Assistant 2026.12.3 or newer is now required, so update it before installing this version; no reconfiguration is needed. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+
+### New features
+
+- Enabling debug logging on the integration now also includes messages from the Tuya library. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+
+### Improvements
+
+- The integration now declares its categories and cloud connectivity for the Home Assistant Marketplace. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Every field in the account setup, reauthentication and reconfiguration forms now has a description. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- The local address of the video stream no longer contains the camera ID. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Failures to release a camera or encode its video are now logged. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+
+### Bug fixes
+
+- H.264 video of an unreachable camera no longer freezes indefinitely; it ends after 30 seconds, and dashboards reopen it once the camera returns. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- With Keep connected off, cameras are no longer disconnected while still being watched, which froze the picture. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Unloading or reloading the integration while a camera is being watched no longer takes up to two minutes. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Video encoders are no longer left running after viewers leave or Home Assistant stops, and cameras are released on shutdown. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- A camera that needs a power cycle is now contacted only every 15 minutes, even when opened repeatedly. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Reauthenticating or reconfiguring no longer reloads the integration twice or leaves the validation session open. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Cameras renamed in the Tuya app are now renamed in Home Assistant without a restart. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Failed account updates are now explained in the user's language, and an unreachable Tuya cloud is no longer logged as an error. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Diagnostics no longer include camera names or IDs. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+- Diagnostics can now be downloaded when the integration failed to set up. ([#53](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/pull/53))
+
 ## [1.2.2](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/compare/v1.2.1...v1.2.2) (2026-11-24)
 
 ### Bug fixes
