@@ -7,3 +7,4 @@ logger:
   default: info
   logs:
     custom_components.tuya_ipc_p2p: debug
+    tuya_ipc_p2p_sdk: debug
