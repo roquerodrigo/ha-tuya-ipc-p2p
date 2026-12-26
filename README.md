@@ -33,7 +33,7 @@ Tuya can change at any time.
 
 ## Requirements
 
-- Home Assistant 2026.8.2 or newer.
+- Home Assistant 2026.12.3 or newer.
 - A Tuya or Smart Life account that signs in with an email and a password,
   with the cameras added to it.
 - Internet access for Home Assistant. The account, the camera list and the
@@ -49,10 +49,6 @@ Tuya can change at any time.
    corner, enter `roquerodrigo/ha-tuya-ipc-p2p` and select **Add**.
 2. Select **Install**.
 3. Restart Home Assistant.
-
-The Marketplace comes with Home Assistant 2026.11 and later. On older
-versions, add this repository to HACS as a custom repository of type
-**Integration** and install it from there.
 
 ### Manual
 
@@ -99,9 +95,9 @@ Open the integration and select **Configure**. Changes apply right away.
 
 These cameras accept one connection at a time. With **Keep connected** off, Home
 Assistant connects when you open the camera and lets go of it a minute after
-the last viewer leaves, so the Tuya app can use it again. The first snapshot
-after an idle period shows the last picture the camera sent while it
-reconnects, which takes several seconds.
+the last viewer leaves, so the Tuya app can use it again. When you open it after an
+idle period, you see the last picture the camera sent while it reconnects, which
+takes several seconds.
 
 ## Entities
 
@@ -131,7 +127,11 @@ pictures with its own ffmpeg, only while something is watching and only on an
 address that other computers cannot reach.
 
 When the connection drops, Home Assistant reconnects on its own, waiting a
-little longer after each failed attempt.
+little longer after each failed attempt. The H.264 video shows the last picture
+for up to 30 seconds meanwhile, which is enough for an ordinary reconnection. After
+that it ends, so that a picture never stays frozen. A dashboard opens the video
+again by itself when the camera is back. HomeKit does not: open the camera again in
+the Home app, and a recording that was in progress stops there.
 
 The cameras report no motion, so the motion sensor reads it from the pictures.
 A picture of a busy scene takes more space than a picture of a quiet one, so
@@ -170,8 +170,10 @@ was still holding the previous connection, and a later attempt gets through.
 **A repair says the camera needs to be power cycled.** After 10 refused
 attempts in a row, these cameras stop answering anyone, the Tuya app included,
 until they are unplugged. Unplug the camera for a few seconds and plug it back
-in. Meanwhile Home Assistant only tries again every 15 minutes, and the notice
-goes away once video returns.
+in. Meanwhile Home Assistant only tries again every 15 minutes, however often you
+open the camera. To connect sooner, reload the integration after plugging the camera
+back in. The notice goes away when you reload, or the next time a connection that
+sent video drops.
 
 **Motion triggers too often, or misses movement.** Raise **Motion
 sensitivity** to get fewer false alarms, or lower it to catch more. The sensor
@@ -185,8 +187,8 @@ camera's **Motion** sensor.
 menu and attach them to an
 [issue](https://github.com/roquerodrigo/ha-tuya-ipc-p2p/issues), along with
 the log after you select **Enable debug logging** on the integration. The
-email, password, country code and camera keys are removed from the
-diagnostics.
+email, password, country code, and the names, ids and keys of the cameras are
+removed from the diagnostics. The log may still contain the ids of the cameras.
 
 ## Known limitations
 
