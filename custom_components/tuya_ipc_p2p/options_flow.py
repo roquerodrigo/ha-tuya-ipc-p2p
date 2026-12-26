@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.helpers import selector
@@ -39,15 +39,15 @@ class TuyaIpcP2pOptionsFlow(OptionsFlow):
         options = self.config_entry.options
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_KEEP_CONNECTED,
                         default=options.get(
                             CONF_KEEP_CONNECTED, DEFAULT_KEEP_CONNECTED
                         ),
                     ): selector.BooleanSelector(),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_MOTION_SENSITIVITY,
                         default=options.get(
                             CONF_MOTION_SENSITIVITY, DEFAULT_MOTION_SENSITIVITY
@@ -60,7 +60,7 @@ class TuyaIpcP2pOptionsFlow(OptionsFlow):
                             mode=selector.NumberSelectorMode.BOX,
                         ),
                     ),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_SCAN_INTERVAL,
                         default=options.get(
                             CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_SECONDS
