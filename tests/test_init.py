@@ -83,6 +83,7 @@ async def test_setup_starts_reauth_when_the_credentials_are_rejected(
     await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     assert config_entry.state is ConfigEntryState.SETUP_ERROR
+    assert "The Tuya cloud rejected the stored credentials" in config_entry.reason
     [flow] = hass.config_entries.flow.async_progress()
     assert flow["context"]["source"] == SOURCE_REAUTH
 
