@@ -3,9 +3,12 @@
 from typing import TYPE_CHECKING
 
 from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     CONF_COUNTRY_CODE,
+    CONF_DEVICE_ID,
     CONF_EMAIL,
+    CONF_NAME,
     CONF_PASSWORD,
 )
 
@@ -25,7 +28,9 @@ if TYPE_CHECKING:
 TO_REDACT: frozenset[str] = frozenset(
     {
         CONF_COUNTRY_CODE,
+        CONF_DEVICE_ID,
         CONF_EMAIL,
+        CONF_NAME,
         CONF_PASSWORD,
         "local_key",
     }
@@ -40,13 +45,16 @@ async def async_get_config_entry_diagnostics(
     Return diagnostics without the entry title, which is the email of the account.
 
     The cameras are in the order of the entry, which is also their number in the
-    log.
+    log. The diagnostics are also asked for when the setup failed, and the runtime
+    data only exists on a loaded entry.
     """
-    data = entry.runtime_data
-    cameras = [
-        _describe_camera(session, data.coordinator.data.get(device_id))
-        for device_id, session in data.sessions.items()
-    ]
+    cameras = None
+    if entry.state is ConfigEntryState.LOADED:
+        data = entry.runtime_data
+        cameras = [
+            _describe_camera(session, data.coordinator.data.get(device_id))
+            for device_id, session in data.sessions.items()
+        ]
     return {
         "entry": {
             "version": entry.version,
