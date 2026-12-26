@@ -77,7 +77,8 @@ class FakeSession:
     async def async_wait_closed(self):
         while not self.ended.is_set():
             if self.camera.filming is not None:
-                self.push(self.camera.filming)
+                # The SDK builds a new object for every frame.
+                self.push(bytes(bytearray(self.camera.filming)))
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(FRAME_INTERVAL_SECONDS):
                     await self.ended.wait()
@@ -101,6 +102,8 @@ class FakeCloud:
         self.other_devices = []
         self.logins = []
         self.polls = 0
+        self.closed_clients = 0
+        self.refused_retry_seconds = 0.01
         self.login_error = None
         self.list_error = None
 
@@ -117,7 +120,7 @@ class FakeCloud:
                 "retry_min_seconds": 0.01,
                 "retry_max_seconds": 0.01,
                 "session_cooldown_seconds": 0.0,
-                "refused_retry_seconds": 0.01,
+                "refused_retry_seconds": self.refused_retry_seconds,
             },
         )
 
@@ -157,4 +160,4 @@ class FakeGateway:
         return "test-identity"
 
     async def async_close(self):
-        """Do nothing: the HTTP session belongs to Home Assistant."""
+        self._cloud.closed_clients += 1
