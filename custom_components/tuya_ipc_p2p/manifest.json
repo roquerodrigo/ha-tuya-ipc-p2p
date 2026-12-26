@@ -1,10 +1,16 @@
 {
   "domain": "tuya_ipc_p2p",
   "name": "Tuya IPC P2P",
+  "categories": [
+    "security_safety.cameras"
+  ],
   "codeowners": [
     "@roquerodrigo"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "dependencies": [
     "camera",
     "ffmpeg"
@@ -13,6 +19,9 @@
   "integration_type": "hub",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/roquerodrigo/ha-tuya-ipc-p2p/issues",
+  "loggers": [
+    "tuya_ipc_p2p_sdk"
+  ],
   "requirements": [
     "tuya-ipc-p2p-sdk==0.1.3"
   ],
