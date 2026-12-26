@@ -2,7 +2,7 @@
 
 Style conventions for the `ha-tuya-ipc-p2p` project. Before committing,
 run `uv run ruff format --check .`, `uv run ruff check .` and
-`uv run mypy custom_components/tuya_ipc_p2p` — all must exit cleanly.
+`uv run mypy` — all must exit cleanly.
 `uv run pytest` (with the 90 % coverage gate) follows.
 
 **Always read this file before adding or restructuring code.**
@@ -18,40 +18,51 @@ run `uv run ruff format --check .`, `uv run ruff check .` and
 
 ## File organization
 
-- **One top-level class per file — including TypedDicts and dataclasses.**
-  Multiple semantically related classes (exception families, sensor entities
-  for one platform, the typed payloads and runtime data) get grouped into a
-  package directory with one class per submodule and an `__init__.py`
-  re-exporting the public symbols.
-  - Example: `exceptions/` contains `api_client_error.py`,
-    `api_client_communication_error.py`, `api_client_authentication_error.py`,
-    plus `__init__.py`.
-  - Example: `data/` contains `camera_config.py`, `camera_state.py`,
-    `config_data.py`, `credentials.py`, `options_data.py`,
-    `diagnostics_entry.py`, `diagnostics_payload.py`,
-    `stream_diagnostics.py`, `runtime.py`, plus an `__init__.py`. Every TypedDict and dataclass gets its own file — a flat
-    multi-class `data.py` is migration debt, not a valid layout.
-  - **Relaxations**: a TypedDict or `type` alias consumed by a single module
-    may live in that consuming module instead of its own file, and leaf
-    dataclasses that describe fragments of the same payload may share one
-    module. The package-with-one-class-per-submodule layout remains the
-    default the moment a shape is shared across modules.
-- **`type` aliases are the exception: they live in `data/__init__.py`**
-  alongside the re-exports (`JsonPrimitive`, `JsonValue`, `JsonObject`,
-  `TuyaIpcP2pConfigEntry`), not in their own files.
-- **Helper functions** may live in the same file as the single class that uses
-  them (e.g. `_bound_port` in `stream_server.py`).
+- **The root of the integration holds only the modules Home Assistant looks up
+  by name** (`__init__.py`, `config_flow.py`, `diagnostics.py`), plus
+  `const.py`. Everything else lives in a package named after its concept:
+
+  | Package | Holds |
+  |---|---|
+  | `api/` | `client.py`, `parsers/` (device of the SDK to model) and `exceptions/` |
+  | `coordinators/` | the coordinator that polls the account |
+  | `devices/` | the name of each camera in the device registry |
+  | `entities/` | the base entity |
+  | `flows/` | the options flow and the schema of the account form |
+  | `issues/` | the repair issue of a camera that stopped answering, and what watches for it |
+  | `models/` | the data types, grouped by subject (`camera/`, `config/`, `diagnostics/`) |
+  | `streaming/` | the session of each camera, the loopback server and the encoder |
+  | `binary_sensor/`, `camera/` | one entity per file, and `__init__.py` with `PARALLEL_UPDATES` and `async_setup_entry` |
+
+- **One top-level class per file, with no exceptions**: entities, models,
+  TypedDicts, enums and exceptions. A platform is a package even with a single
+  entity.
+- Group by concept, then by kind. Split a package that starts to mix two
+  subjects, and do not repeat its name in the files inside it.
+- A package re-exports in `__init__.py` what the outside uses.
+- A helper function lives in the file of the class that uses it, or in a file
+  named after what it does. `type` aliases live next to the model they
+  describe; the JSON ones are in `models/json_types.py`.
 - **`__init__.py` of the integration package** wires `async_setup_entry`,
-  `async_unload_entry`, `async_reload_entry`,
-  `async_remove_config_entry_device` and nothing else.
+  `async_unload_entry`, `async_remove_config_entry_device` and nothing else.
+
+## Models
+
+- A model is a **clean value**: `@dataclass(frozen=True, slots=True)` with
+  fields, and at most properties that only read them.
+- No conversion inside it (`from_api`, `to_dict`), no I/O and no Home Assistant.
+  A parser in `api/parsers/` turns the device of the SDK into the model. A
+  missing value is `None`, never 0, `False` or an empty string.
+- A secret field uses `field(repr=False)`, so printing the model never shows it.
+- `TypedDict` only for what really is JSON: the entry data, the options and the
+  diagnostics.
 
 ## Entities: one class per entity
 
 - **One class per entity.** Every entity gets its own dedicated class — never
   share a generic class parameterized by an `EntityDescription` subclass with
   callable fields like `value_fn` or `action_fn`. Encode the entity's behaviour
-  directly in its class via `@property` and class-level `_attr_*` constants
-  (or a plain `EntityDescription` instance assigned at the class level).
+  directly in its class via `@property` and class-level `_attr_*` constants.
   - Don't write an `<DOMAIN><Platform>Description` subclass with a
     `value_fn` / `action_fn` field.
   - Do write `<DOMAIN><Name><Platform>` (e.g.
@@ -59,15 +70,15 @@ run `uv run ruff format --check .`, `uv run ruff check .` and
 - The reason: each entity is a discrete contract; mixing them through a
   generic class hides the contract behind indirection and discourages per-entity
   refinement (icons, state attributes, custom logic).
-- **Entity icons live in `icons.json`**
-  (`entity.<platform>.<translation_key>.default`), keyed by the entity's
-  `translation_key` — not in `_attr_icon`. The icons file supports state- and
-  range-based variants and keeps presentation out of Python.
+- **Everything that describes an entity is declared in its class**, the icon
+  included: `_attr_icon` when it is fixed, an `icon` property when it follows
+  the state. Only names and state labels live elsewhere, in `translations/`,
+  because each language has its own. There is no `icons.json`: Home Assistant
+  needs one only for actions, triggers and conditions.
 
 ## Naming
 
-- Public classes are prefixed with `TuyaIpcP2p` (rename to
-  `<YourDomain>` when forking).
+- Public classes are prefixed with `TuyaIpcP2p`.
 - Concrete platform entities end with the entity type:
   `TuyaIpcP2pCamera`, `TuyaIpcP2pMotionBinarySensor`.
 - Exception classes end with `Error`: `TuyaIpcP2pApiClientError`,
@@ -76,21 +87,17 @@ run `uv run ruff format --check .`, `uv run ruff check .` and
 
 ## Typing
 
-**Strict typing. No generics, no `Any`.** Mypy (`uv run mypy custom_components/tuya_ipc_p2p`) enforces this.
+**Strict typing. No generics, no `Any`.** Mypy (`uv run mypy`) enforces this.
 
 Banned: `typing.Any`, `object` as a value type, bare `dict` / `list` / `tuple` /
 `set`, `dict[str, Any]`, `Mapping[str, Any]`.
 
 Required:
 
-- `TypedDict` for known dict / JSON shapes (see the `data/` package for the
-  canonical examples: `TuyaIpcP2pCameraState`, `TuyaIpcP2pConfigData`,
-  `TuyaIpcP2pOptionsData`, `TuyaIpcP2pDiagnosticsPayload`,
-  one per file).
-- `@dataclass` for structured records (`TuyaIpcP2pData` in
-  `data/runtime.py`).
+- Frozen dataclasses for the models and `TypedDict` for persisted JSON (see
+  "Models").
 - Named `type` aliases for recursive / shared shapes — `JsonPrimitive`,
-  `JsonValue`, `JsonObject` in `data/__init__.py`.
+  `JsonValue`, `JsonObject` in `models/json_types.py`.
 - `frozenset[str]` / `tuple[str, ...]` for fixed string collections.
 - `cast("TypedDictName", value)` at HA framework boundaries that hand us a
   permissive type (e.g. `entry.data` is `MappingProxyType[str, Any]`).
@@ -102,32 +109,46 @@ with a one-line comment explaining the deliberate narrowing — see
 
 ## Properties and `__init__`
 
-- **Always prefer `@property`** over assigning `_attr_*` values in `__init__`.
-  Properties are computed lazily from backing fields stored on the parent class
-  (e.g. `self.coordinator`, `self.entity_description`).
+- **A fixed value is an `_attr_*` constant of the class; a value that can change
+  is a `@property`.** `translation_key`, `icon`, `device_class`, units and `options` are
+  constants. `unique_id`, `device_info`, `available` and the state are
+  properties. `binary_sensor/motion_binary_sensor.py` is the example.
+- **Never assign `_attr_*` in `__init__` or in a method.** State the entity owns
+  itself is a private field read by a property.
 - When the body of `__init__` would only call `super().__init__(...)`, omit
   `__init__` entirely and let Python inherit the parent.
-- Class-level constants like `_attr_attribution = ATTRIBUTION` and
-  `_attr_has_entity_name = True` are fine — they don't depend on instance
-  state.
+
+## Tasks, connections and processes
+
+- **Only `TuyaIpcP2pCameraSession` starts and stops a stream.** Everything else
+  asks it: `async_connect` for a single use, `async_viewing` around anything that
+  watches. A viewer that does not go through `async_viewing` is disconnected as
+  soon as the idle time ends.
+- The start, the stop and the idle release share one lock, and check again inside
+  it what they decided outside.
+- What acquires something registers its release first, in `async_setup_entry`.
+  `async_release_cameras` runs on unload, on a failed setup and when Home
+  Assistant stops, and may run more than once.
+- A child process runs inside `try`/`finally` from the line after its creation,
+  and `async_end_process` is the only way to end one.
+- Every wait on a camera, a process or a consumer has a limit, and the limit of an
+  outer wait is longer than the inner ones together. Home Assistant waits for
+  `async_unload_entry` without a limit of its own (its 10 seconds cover only the
+  tasks of `async_on_unload`), so what hangs there also blocks the reload.
+- No bare `asyncio.create_task`: an `asyncio.TaskGroup` for helpers that live as
+  long as a call, or the task helpers of the config entry.
+- Never `suppress(asyncio.CancelledError)` around an `await`: it swallows the
+  cancellation of the caller too.
 
 ## Imports
 
-- Always start every module with `from __future__ import annotations` so type
-  hints become lazy strings and the runtime cost of `if TYPE_CHECKING` imports
-  is zero.
-- Same-package relative imports (`from .module import …`) are the default.
-- Move type-only imports into a `TYPE_CHECKING` block (Ruff `TC001`/`TC003`):
-
-  ```python
-  from __future__ import annotations
-  from typing import TYPE_CHECKING
-
-  if TYPE_CHECKING:
-      from collections.abc import Mapping
-      from .data import TuyaIpcP2pConfigData
-  ```
-
+- No `from __future__ import annotations`. Python 3.14 evaluates annotations
+  only when they are read, so a name imported under `TYPE_CHECKING` needs no
+  quotes. Quotes remain in `cast("Name", value)` and in the brackets of a base
+  class.
+- Relative imports (`from .module import …`, `from ..models import …`) are the
+  convention, and `TID252` is ignored for the whole project.
+- Move type-only imports into a `TYPE_CHECKING` block (Ruff `TC001`/`TC003`).
 - `noqa` comments are reserved for unavoidable framework constraints (e.g.
   `# noqa: ARG001` for HA-framework callback parameters that must exist but go
   unused). Document the reason inline if non-obvious. Never silence to "make
@@ -171,67 +192,70 @@ with a one-line comment explaining the deliberate narrowing — see
   - `warning` — recoverable failures (transient API error, falling back).
   - `error` / `exception` — unrecoverable in current cycle; pair `exception`
     with caught exceptions inside `except` blocks for full tracebacks.
-- Never log secrets (`token`, `password`, `key`, full headers). The
-  `Coordinator → UpdateFailed` mapping should swallow the original exception's
-  string form when it could expose them.
+- Never log secrets (`password`, `local_key`, the path of a stream URL) nor what
+  identifies a camera (its id, its name): people attach logs to public issues. A
+  camera is named by its number, which is its position in the config entry and in
+  the diagnostics. Home Assistant itself does log the stream URL when it fails to
+  read it: the path is new on every setup and only answers on this machine, and it
+  carries no id of the camera.
 
 ## Error messages
 
 - Format: `"Failed to <verb> <object>: <cause>"` where `<cause>` is the
   exception or a short reason. Keep them short and grep-able.
-- Pre-validate inputs before the network call so user-facing errors point at
-  the bad input, not a downstream traceback.
-- Custom exceptions get the same hierarchy:
-  `TuyaIpcP2pApiClientError` (base) → `…CommunicationError` (timeout,
-  connection, DNS) and `…AuthenticationError` (401/403). Wrap raw upstream
-  errors at the API client boundary; everything above only catches the
-  custom hierarchy.
+- Custom exceptions share a hierarchy: `TuyaIpcP2pApiClientError` (base) →
+  `…CommunicationError` (the cloud did not answer) and `…AuthenticationError`
+  (it refused the credentials). `TuyaIpcP2pApiClient` wraps the errors of the SDK;
+  everything above catches only ours.
+- Every error that reaches the user carries a `translation_key`.
 
 ## Coordinator and runtime data
 
-- All API state flows through `entry.runtime_data: TuyaIpcP2pData`
-  (`data/runtime.py`). Never store integration state in `hass.data` — `runtime_data` is
-  auto-discarded on unload, the legacy `hass.data[DOMAIN][entry_id]` pattern is
-  not.
-- The coordinator is typed as `DataUpdateCoordinator[TuyaIpcP2pPayload]`.
-  `_async_update_data` returns the typed payload.
-- Use `await coordinator.async_config_entry_first_refresh()` during
-  `async_setup_entry` (not `async_refresh()`) — a failed first refresh raises
-  `ConfigEntryNotReady` and HA retries with backoff automatically.
-- Pass `always_update=False` to the coordinator when the payload TypedDict
-  compares cleanly with `__eq__`; HA then skips listener callbacks and state
-  writes when the data hasn't changed.
-- Use `self.async_contexts()` inside `_async_update_data` to scope API work to
-  the entities currently subscribed — disabled entities shouldn't drive
-  network calls.
+- All state flows through `entry.runtime_data: TuyaIpcP2pData`
+  (`models/runtime_data.py`), never `hass.data`. It does not exist on an
+  unloaded entry: a hook that can run on one checks `entry.state` first.
+- The coordinator is typed as
+  `DataUpdateCoordinator["Mapping[str, TuyaIpcP2pCameraState]"]`, keyed by device
+  id, and `_async_update_data` returns that mapping.
+- `await coordinator.async_config_entry_first_refresh()` runs during
+  `async_setup_entry`: a failed first refresh raises `ConfigEntryNotReady` and
+  Home Assistant retries.
+- `always_update=False`: frozen dataclasses compare by value, so listeners run
+  only when something changed.
 - Error mapping inside `_async_update_data`:
-  - Communication errors → `raise UpdateFailed("Failed to …: %s" % err)`. Pass
-    `retry_after=<seconds>` when the upstream signals an explicit backoff (e.g.
-    HTTP 429 `Retry-After`).
-  - Authentication errors → `raise ConfigEntryAuthFailed(...)` — HA cancels
-    further updates and starts the `SOURCE_REAUTH` flow.
-  - Never let raw upstream exception strings reach `UpdateFailed` when they
-    could carry tokens; convert to a sanitized message at the API client.
+  - Communication errors → serve the last known states while the outage is
+    shorter than `FAILURE_GRACE_PERIOD`, then `UpdateFailedUnreachable`, which
+    Home Assistant logs as information.
+  - Authentication errors → `ConfigEntryAuthFailed`, which starts the reauth
+    flow.
+  - Any other error of the client → the grace period too, then `UpdateFailed`.
 
 ## Config / options / diagnostics
 
 - `config_flow.py` carries `user`, `reauth`, `reauth_confirm` and `reconfigure`
-  steps, all sharing one `_async_validate` helper and one `_credentials_schema`
-  builder.
-- `options_flow.py` holds the single `TuyaIpcP2pOptionsFlow`
-  class. New options keys go into the `TuyaIpcP2pOptionsData`
-  TypedDict in `data/options_data.py`.
+  steps, all sharing one `_async_validate` helper and the schema builder in
+  `flows/credentials_schema.py`. The session created to validate an account is
+  detached in a `finally`.
+- There is no update listener: `TuyaIpcP2pOptionsFlow` extends
+  `OptionsFlowWithReload`, and reauth and reconfigure reload through
+  `async_update_reload_and_abort`. New options keys go into the
+  `TuyaIpcP2pOptionsData` TypedDict in `models/config/options_data.py`.
 - `diagnostics.py` returns `TuyaIpcP2pDiagnosticsPayload`. Sensitive
-  keys go into the `TO_REDACT: frozenset[str]` constant.
+  keys go into the `TO_REDACT: frozenset[str]` constant, identifiers included. The
+  entry title is left out, because it is the email of the account, and the cameras
+  are a list, because their ids are sensitive too.
 
 ## Translations
 
 - Two locales: `en.json` and `pt-BR.json`. `tests/test_translations.py`
-  parametrizes over every locale and fails if their nested key sets diverge.
+  parametrizes over every locale and fails if their nested key sets or their
+  placeholders diverge.
 - Options strings live under `options.step.init.data`; flow strings under
   `config.step.<step_id>`; selector option labels under
   `selector.<key>.options`; entity names under
-  `entity.<platform>.<key>.name`.
+  `entity.<platform>.<key>.name`; issue strings under `issues.<issue_id>`;
+  errors shown to the user under `exceptions.<key>.message`. Every form field has
+  a `data_description`.
 
 ## HACS publishing requirements
 
@@ -253,9 +277,11 @@ must stay green:
 - `manifest.json` also declares `integration_type`. JSON carries no comments,
   so the choice is recorded here: this integration declares `hub` because one
   config entry is a Tuya account exposing several cameras, each of which
-  becomes its own device.
+  becomes its own device. `categories` and `connectivity` are how people find it
+  in the Marketplace, and `loggers` names the SDK, so that **Enable debug
+  logging** includes it.
 - `hacs.json` at the repo root pins the minimum HA core via the
-  `homeassistant` key. This is the third HA pin (see `CLAUDE.md`).
+  `homeassistant` key, always the latest release (see `CLAUDE.md`).
 - Brand assets live under `custom_components/tuya_ipc_p2p/brand/` —
   `icon.png`, `logo.png` (+ `@2x` variants) and `icon.svg`. They carry Tuya's
   own mark, shared with the author's other Tuya integrations. Home
@@ -355,14 +381,17 @@ notes and `CHANGELOG.md`:
 
 - Ruff configuration lives in `pyproject.toml` (`[tool.ruff]`) with `select = ["ALL"]`.
 - Mypy configuration lives in `pyproject.toml` (`[tool.mypy]`). Run both with
-  `uv run ruff check .` and `uv run mypy custom_components/tuya_ipc_p2p`.
+  `uv run ruff check .` and `uv run mypy`.
 - After every change run `uv run ruff format --check .`, `uv run ruff check .`,
-  `uv run mypy custom_components/tuya_ipc_p2p` and `uv run pytest`.
+  `uv run mypy` and `uv run pytest`.
   Both gates mirror CI. `scripts/lint` is a thin wrapper that only chains
   these four commands — running it or running the commands directly is
   equivalent; the wrapper exists so CI, docs and local habits share one
   source of truth.
-- Tests live in `tests/`, mirroring the production layout. The 90 % coverage
+- Tests live in `tests/`, mirroring the production layout. They fake the network
+  edge of the SDK (`tests/tuya_cloud.py`) and nothing above it, so the client and
+  the supervised stream are the real ones, and they run a real child process
+  (`tests/fake_ffmpeg.py`) and real loopback connections. The 90 % coverage
   gate (`pyproject.toml`, `[tool.pytest.ini_options]`) prevents untested code
   from sneaking in. When a test
   exercises a state that is impossible under the new types, update or remove

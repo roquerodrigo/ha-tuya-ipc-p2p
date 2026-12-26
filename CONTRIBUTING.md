@@ -9,8 +9,8 @@ with:
 
 - the Home Assistant version, the integration version and the camera model;
 - what you did, what you expected and what happened;
-- the diagnostics downloaded from the integration's menu (the account and the
-  camera keys are redacted) and the debug log of the problem.
+- the diagnostics downloaded from the integration's menu (the account and what
+  identifies the cameras are redacted) and the debug log of the problem.
 
 ## Where the code lives
 
@@ -40,16 +40,28 @@ Run these before opening a pull request. CI runs the same ones, and
 `pre-commit install` runs the first three on every commit.
 
 ```bash
-uv run ruff format .                         # format
-uv run ruff check . --fix                    # lint
-uv run mypy custom_components/tuya_ipc_p2p   # type-check
-uv run pytest                                # tests, coverage must stay at 90 % or more
+uv run ruff format .         # format
+uv run ruff check . --fix    # lint
+uv run mypy                  # type-check
+uv run pytest                # tests, coverage must stay at 90 % or more
 ```
 
 `scripts/lint` runs the same four checks without changing any file, as CI
 does.
 
 Read [CODE_STYLE.md](CODE_STYLE.md) before adding or restructuring code.
+
+The tests need neither a camera nor ffmpeg: they replace the network of the
+library, and run a small child process in place of the encoder.
+
+## Updating Home Assistant
+
+The integration always runs on the latest stable Home Assistant. The version is
+written three times, and `tests/test_versions.py` keeps the three equal:
+`homeassistant` and `pytest-homeassistant` in `pyproject.toml`, and
+`homeassistant` in `hacs.json`. Dependabot proposes the first two in one pull
+request; push the new minimum in `hacs.json` to its branch, along with the
+versions of `ha-ffmpeg` and `pyturbojpeg` that Home Assistant pins.
 
 ## Pull requests
 
